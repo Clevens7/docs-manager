@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Document Manager</title>
+    <style>
+        * { font-family: system-ui; margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #f8fafc; padding: 20px; max-width: 800px; margin: 0 auto; }
+        .card { background: white; border-radius: 12px; padding: 24px; margin: 16px 0; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        input, select, button { padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; width: 100%; margin: 8px 0; }
+        button { background: #3b82f6; color: white; border: none; cursor: pointer; font-weight: 600; }
+        button:hover { background: #2563eb; }
+        .doc-item { background: #f1f5f9; padding: 16px; border-radius: 8px; margin: 8px 0; }
+        .warning { background: #fef3c7; border: 1px solid #f59e0b; color: #92400e; }
+        .urgent { background: #fecaca; border: 1px solid #f87171; color: #dc2626; }
+        #reminders { margin-top: 24px; }
+    </style>
+</head>
+<body>
+    <h1>📁 My Document Manager</h1>
+    
+    <div class="card">
+        <h2>Add Document</h2>
+        <input id="docName" placeholder="Document name (e.g., Driver's License, VRN Tax)">
+        <input id="expiryDate" type="date" placeholder="Expiry date">
+        <input id="vrn" placeholder="VRN (optional - for vehicle reminders)">
+        <button onclick="addDocument()">Add Document</button>
+    </div>
+
+    <div class="card">
+        <h3>Your Documents</h3>
+        <div id="documents"></div>
+    </div>
+
+    <div class="card">
+        <h3>🔔 Reminders (<span id="dueCount">0</span> due soon)</h3>
+        <div id="reminders"></div>
+    </div>
+
+    <div class="card">
+        <button onclick="exportData()">💾 Export Backup</button>
+        <button onclick="importData()">📤 Import Backup</button>
+        <input type="file" id="importFile" style="display:none" accept=".json">
+    </div>
+
+    <script>
+        // Load data
+        let documents = JSON.parse(localStorage.getItem('myDocs')) || [];
+
+        function saveData() {
+            localStorage.setItem('myDocs', JSON.stringify(documents));
+            render();
+        }
+
+        function addDocument() {
+            const name = document.getElementById('docName').value;
+            const expiry = document.getElementById('expiryDate').value;
+            const vrn = document.getElementById('vrn').value;
+            
+            if (name && expiry) {
+                documents.push({
+                    id: Date.now(),
+                    name,
+                    expiry,
+                    vrn,
+                    added: new Date().toISOString()
+                });
+                saveData();
+                document.getElementById('docName').value = '';
+                document.getElementById('expiryDate').value = '';
+                document.getElementById('vrn').value = '';
+            }
+        }
+
+        function deleteDoc(id) {
+            documents = documents.filter(doc => doc.id !== id);
+            saveData();
+        }
+
+        function daysUntilExpiry(expiry) {
+            const now = new Date();
+            const exp = new Date(expiry);
+            const diff = exp - now;
+            return Math.ceil(diff / (1000 * 60 * 60 * 24));
+        }
+
+        function render() {
+            const docsDiv = document.getElementById('documents');
+            const remindersDiv = document.getElementById('reminders');
+            let dueCount = 0;
+
+            docsDiv.innerHTML = documents.map(doc => {
+                const days = daysUntilExpiry(doc.expiry);
+                const isWarning = days <= 30 && days > 0;
+                const isUrgent = days <= 7 || days < 0;
+                const className = isUrgent ? 'doc-item urgent' : isWarning ? 'doc-item warning' : 'doc-item';
+                
+                if (days <= 30) dueCount++;
+                
+                return `
+                    <div class="${className}">
+                        <strong>${doc.name}</strong>
+                        ${doc.vrn ? ` | VRN: ${doc.vrn}` : ''}
+                        <br>Expires: ${new Date(doc.expiry).toLocaleDateString()}
+                        <br>Days left: ${days > 0 ? days : 'EXPIRED!'}
+                        <button onclick="deleteDoc(${doc.id})" style="width:auto; margin-left:12px; background:#ef4444;">Delete</button>
+                    </div>
+                `;
+            }).join('');
+
+            // Reminders
+            const soon = documents.filter(doc => {
+                const days = daysUntilExpiry(doc.expiry);
+                return days <= 30 && days > 0;
+            });
+
+            remindersDiv.innerHTML = soon.length ? 
+                soon.map(doc => `<div><strong>⚠️ ${doc.name}</strong> expires in ${daysUntilExpiry(doc.expiry)} days</div>`).join('') :
+                '<div style="color:#6b7280;">All good! No urgent reminders.</div>';
+
+            document.getElementById('dueCount').textContent = dueCount;
+        }
+
+        function exportData() {
+            const dataStr = JSON.stringify(documents, null, 2);
+            const dataBlob = new Blob([dataStr], {type: 'application/json'});
+            const url = URL.createObjectURL(dataBlob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'my-documents-backup.json';
+            link.click();
+        }
+
+        function importData() {
+            document.getElementById('importFile').click();
+        }
+
+        document.getElementById('importFile').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    documents = JSON.parse(e.target.result);
+                    saveData();
+                };
+                reader.readAsText(file);
+            }
+        });
+
+        render();
+    </script>
+</body>
+</html>
